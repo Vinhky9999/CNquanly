@@ -6,7 +6,6 @@ import { useServerTable } from "@/hooks/use-server-table";
 import { DataTable } from "@/components/data-table";
 import { cashFlowColumns } from "@/components/cash-flow/cash-flow-columns";
 import { CashAdjustmentDialog } from "@/components/cash-flow/cash-adjustment-dialog";
-import { CashWithdrawalDialog } from "@/components/cash-flow/cash-withdrawal-dialog";
 
 interface CashFlowTableProps {
   onLedgerChanged?: () => void;
@@ -39,7 +38,6 @@ export function CashFlowTable({ onLedgerChanged }: CashFlowTableProps = {}) {
       onMutated={handleMutated}
       toolbarExtra={
         <div className="ml-auto flex flex-wrap items-center gap-3">
-          <CashWithdrawalDialog onSuccess={handleMutated} />
           <CashAdjustmentDialog onSuccess={handleMutated} />
         </div>
       }

@@ -8,7 +8,6 @@ import { reverseAndDeleteTransaction } from "@/lib/transaction-reversal";
 import { reverseDebtPaymentByCashLedgerEntry } from "@/lib/debt-reversal";
 import {
   cashAdjustmentSchema,
-  cashWithdrawalSchema,
   cashEntryEditManualSchema,
   cashEntryEditDescriptionSchema,
 } from "@/lib/validations/cash-ledger";
@@ -37,34 +36,7 @@ export async function createCashAdjustmentAction(
       balanceAfter: previousBalance + parsed.data.amount,
       description: parsed.data.description,
       countsAsProfit: parsed.data.countsAsProfit,
-    },
-  });
-
-  revalidatePath("/cash-flow");
-  revalidatePath("/");
-
-  return { success: true };
-}
-
-export async function createCashWithdrawalAction(
-  _prevState: CashAdjustmentActionState,
-  formData: FormData
-): Promise<CashAdjustmentActionState> {
-  const parsed = cashWithdrawalSchema.safeParse(Object.fromEntries(formData.entries()));
-
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Dữ liệu không hợp lệ" };
-  }
-
-  const previousBalance = await getLatestCashBalance(prisma);
-  const amount = -parsed.data.amount;
-
-  await prisma.cashLedgerEntry.create({
-    data: {
-      type: "WITHDRAWAL",
-      amount,
-      balanceAfter: previousBalance + amount,
-      description: parsed.data.description,
+      expenseMonth: parsed.data.expenseMonth,
     },
   });
 
@@ -150,7 +122,12 @@ export async function updateCashLedgerEntryAction(
 
       await tx.cashLedgerEntry.update({
         where: { id },
-        data: { amount: parsed.data.amount, description: parsed.data.description, countsAsProfit: parsed.data.countsAsProfit },
+        data: {
+          amount: parsed.data.amount,
+          description: parsed.data.description,
+          countsAsProfit: parsed.data.countsAsProfit,
+          expenseMonth: parsed.data.expenseMonth,
+        },
       });
 
       await recalculateCashLedgerBalances(tx);

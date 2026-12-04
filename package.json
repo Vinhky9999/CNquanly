@@ -20,7 +20,8 @@
     "cap:sync": "npx cap sync android",
     "cap:open:android": "npx cap open android",
     "test:consignment-fees": "tsx scripts/consignment-fees.test.ts",
-    "test:ebay-page": "tsx scripts/ebay-page.test.ts"
+    "test:ebay-page": "tsx scripts/ebay-page.test.ts",
+    "test:expense-month": "tsx scripts/expense-month.test.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

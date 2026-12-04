@@ -11,6 +11,8 @@ import {
   type CashEntryActionState,
 } from "@/server/actions/cash-flow";
 import { canConvertToReceivable } from "@/lib/cash-ledger";
+import { vnMonthKey } from "@/lib/expense-month";
+import { ExpenseMonthField } from "@/components/cash-flow/expense-month-field";
 import { formatVND } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,10 +27,10 @@ import {
 
 const initialState: CashEntryActionState = {};
 
-function SubmitButton({ converting }: { converting: boolean }) {
+function SubmitButton({ converting, blocked }: { converting: boolean; blocked: boolean }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" disabled={pending} className="w-full">
+    <Button type="submit" disabled={pending || blocked} className="w-full">
       {pending ? "Đang lưu..." : converting ? "Chuyển vào Công nợ phải thu" : "Lưu thay đổi"}
     </Button>
   );
@@ -44,6 +46,8 @@ export function CashEntryEditDialog({
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(String(Number(entry.amount)));
   const [countsAsProfit, setCountsAsProfit] = useState(entry.countsAsProfit);
+  // Entries saved before the accounting month existed were charged to the month they were entered in.
+  const [expenseMonth, setExpenseMonth] = useState(entry.expenseMonth ?? (entry.countsAsProfit && Number(entry.amount) < 0 ? vnMonthKey(new Date(entry.createdAt)) : ""));
   // "Chuyển vào Công nợ": the entry stops being cash and becomes a receivable of the same amount.
   const customerName = (entry as CashLedgerEntry & { transaction?: { customer?: { name: string } | null } | null }).transaction?.customer?.name ?? "";
   const [toDebt, setToDebt] = useState(false);
@@ -109,10 +113,11 @@ export function CashEntryEditDialog({
               />
               <span>
                 <span className="font-medium">Chi phí hằng tháng</span>
-                <span className="block text-xs text-muted-foreground">Trừ số tiền khỏi Lợi nhuận của tháng trong báo cáo.</span>
+                <span className="block text-xs text-muted-foreground">Ghi số tiền vào Chi phí của tháng hạch toán và trừ vào lợi nhuận tháng đó.</span>
               </span>
             </label>
           )}
+          {!isLinked && Number(amount) < 0 && countsAsProfit && <ExpenseMonthField value={expenseMonth} onChange={setExpenseMonth} />}
           {!isLinked && Number(amount) > 0 && (
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">
               <input
@@ -177,7 +182,7 @@ export function CashEntryEditDialog({
               Inventory hoặc Giao Hàng.
             </p>
           )}
-          <SubmitButton converting={toDebt} />
+          <SubmitButton converting={toDebt} blocked={!toDebt && !isLinked && Number(amount) < 0 && countsAsProfit && !expenseMonth} />
         </form>
       </DialogContent>
     </Dialog>

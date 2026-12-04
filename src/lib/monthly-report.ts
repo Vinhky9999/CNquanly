@@ -5,6 +5,8 @@ import { SLOW_MOVING_DAYS } from "@/lib/dashboard";
 import { getInventoryGameOverview } from "@/lib/inventory-overview";
 import { gradingStatusLabel } from "@/lib/grading";
 import { paymentMethodLabel } from "@/lib/validations/chat-order";
+import { monthLabelOf, vnMonthKey } from "@/lib/expense-month";
+import { sumMonthlyExpenses } from "@/lib/monthly-expense";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Monthly Excel report: 4 sheets (Tổng quan, Dòng tiền & công nợ, Kho hàng, Dịch vụ chấm điểm).
@@ -235,7 +237,9 @@ export async function generateMonthlyReportBuffer(range: MonthRange): Promise<Bu
     .reduce((s, e) => s + num(e.gradingIncome!.markup), 0);
   // Khoản dương "tính vào lãi" cộng vào lãi; khoản âm "chi phí hằng tháng" bị trừ khỏi lãi.
   const flaggedIn = ledger.filter((e) => e.countsAsProfit && num(e.amount) > 0).reduce((s, e) => s + num(e.amount), 0);
-  const monthlyExpenses = ledger.filter((e) => e.countsAsProfit && num(e.amount) < 0).reduce((s, e) => s + Math.abs(num(e.amount)), 0);
+  // Charged to the month chosen when it was entered, so this includes expenses entered in other months and excludes the ones
+  // entered here but assigned to another month.
+  const monthlyExpenses = await sumMonthlyExpenses(start, end);
   const flaggedAdjustments = flaggedIn - monthlyExpenses;
   const netProfit = salesProfit + gradingProfit + flaggedAdjustments;
 
@@ -287,7 +291,7 @@ export async function generateMonthlyReportBuffer(range: MonthRange): Promise<Bu
   kpi("   • Trong đó tổng bán lỗ", -salesLoss, "Các đơn bán dưới giá vốn, đã được trừ vào lợi nhuận", { sign: true });
   kpi("   • Lãi dịch vụ chấm điểm (đã thu tiền)", gradingProfit, "Giá dịch vụ − giá gốc − phí ship của các đơn đã thu tiền khách trong tháng", { sign: true });
   kpi("   • Điều chỉnh tiền mặt tính vào lãi", flaggedIn, "Các khoản điều chỉnh dương được tick “Tính vào lãi”", { sign: true });
-  kpi("   • Chi phí hằng tháng (trừ vào lãi)", -monthlyExpenses, "Các khoản điều chỉnh âm được tick “Chi phí hằng tháng” (thuê kho, đóng gói, phí cố định…)", { sign: true });
+  kpi("   • Chi phí hằng tháng (trừ vào lãi)", -monthlyExpenses, "Các khoản điều chỉnh âm tick “Chi phí hằng tháng” được hạch toán vào tháng này (kể cả nhập từ tháng khác; thuê kho, đóng gói, phí cố định…)", { sign: true });
   s1.addRow([]);
 
   sectionTitle(s1, "2. DÒNG TIỀN KHÁC TRONG THÁNG", 3);
@@ -340,7 +344,7 @@ export async function generateMonthlyReportBuffer(range: MonthRange): Promise<Bu
   ledger.forEach((e, i) => {
     const amount = num(e.amount);
     const notes: string[] = [];
-    if (e.countsAsProfit) notes.push(amount < 0 ? "Chi phí hằng tháng (trừ vào lãi)" : "Tính vào lãi");
+    if (e.countsAsProfit) notes.push(amount < 0 ? `Chi phí hằng tháng (trừ vào lãi ${monthLabelOf(e.expenseMonth ?? vnMonthKey(e.createdAt)).toLowerCase()})` : "Tính vào lãi");
     if (e.transaction?.source === "MESSENGER_AUTO") notes.push("Tự động từ Messenger");
     else if (e.transaction?.source === "MESSENGER") notes.push("Chốt qua Page");
     if (e.transaction?.totalCost != null && num(e.transaction.totalCost) > num(e.transaction.totalAmount)) {

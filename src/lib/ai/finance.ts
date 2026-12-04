@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { sumMonthlyExpenses } from "@/lib/monthly-expense";
 import { getDebtSummary } from "@/lib/debt-summary";
 import { getInventoryGameOverview } from "@/lib/inventory-overview";
 import { getPortfolioSummary } from "@/lib/portfolio";
@@ -59,7 +60,8 @@ export async function getPeriodFinance(period: Period): Promise<PeriodFinance> {
   }
   const gradingProfit = ledger.filter((e) => e.type === "GRADING_INCOME" && e.gradingIncome).reduce((s, e) => s + num(e.gradingIncome!.markup), 0);
   // Khoản dương "tính vào lãi" cộng vào lãi, khoản âm "chi phí hằng tháng" trừ khỏi lãi.
-  const flagged = ledger.filter((e) => e.countsAsProfit).reduce((s, e) => s + num(e.amount), 0);
+  // Positive: by the day entered. Monthly expenses: by their accounting month, the same rule as the dashboard.
+  const flagged = ledger.filter((e) => e.countsAsProfit && num(e.amount) > 0).reduce((s, e) => s + num(e.amount), 0) - (await sumMonthlyExpenses(period.start, period.end));
 
   return {
     period: period.label,

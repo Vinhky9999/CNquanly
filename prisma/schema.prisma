@@ -247,6 +247,9 @@ model CashLedgerEntry {
   description   String?
   // Khoản điều chỉnh dương được chủ shop đánh dấu "tính vào lãi": cộng vào Lợi nhuận trong báo cáo.
   countsAsProfit Boolean            @default(false)
+  // Khoản điều chỉnh âm đánh dấu "Chi phí hằng tháng": tháng hạch toán ("YYYY-MM") do chủ shop chọn. Chi phí trừ vào lãi của
+  // tháng này, không phải tháng phát sinh giao dịch. Null (dữ liệu cũ) = tính theo tháng của createdAt như trước.
+  expenseMonth  String?
   transactionId String?             @unique
   transaction   Transaction?        @relation(fields: [transactionId], references: [id])
   createdAt     DateTime            @default(now())
@@ -257,6 +260,7 @@ model CashLedgerEntry {
   gradingCost   GradingSubmission? @relation("GradingCost")
 
   @@index([createdAt])
+  @@index([expenseMonth])
 }
 
 model Debt {

@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 
 import { prisma } from "@/lib/prisma";
+import { sumMonthlyExpenses } from "@/lib/monthly-expense";
 import { getInventoryValuation } from "@/lib/portfolio";
 
 export interface ReportRange {
@@ -110,9 +111,12 @@ export async function generateFinancialReportBuffer(range: ReportRange): Promise
   ]);
 
   const totalRevenue = saleTransactions.reduce((sum, t) => sum + Number(t.totalAmount), 0);
+  // Monthly expenses count in the month they were assigned to (a range includes a month when it covers its first day).
+  const monthlyExpenseTotal = await sumMonthlyExpenses(range.from ?? null, range.to ? new Date(range.to.getTime() + 1) : null);
   const adjustmentProfit =
     // Khoản dương "tính vào lãi" cộng, khoản âm "chi phí hằng tháng" trừ.
-    ledgerEntries.filter((e) => e.countsAsProfit).reduce((sum, e) => sum + Number(e.amount), 0) +
+    ledgerEntries.filter((e) => e.countsAsProfit && Number(e.amount) > 0).reduce((sum, e) => sum + Number(e.amount), 0) -
+    monthlyExpenseTotal +
     // Lãi dịch vụ của các đơn chấm điểm đã thu tiền khách.
     ledgerEntries.filter((e) => e.type === "GRADING_INCOME" && e.gradingIncome).reduce((sum, e) => sum + Number(e.gradingIncome!.markup), 0);
   const totalNetProfit =

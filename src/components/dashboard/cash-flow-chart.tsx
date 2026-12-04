@@ -235,6 +235,7 @@ export function CashFlowChart({ months }: { months: MonthlyFinancial[] }) {
                     <th className="pb-2 text-right font-medium">Tổng Thu</th>
                     <th className="pb-2 text-right font-medium">Tổng Chi</th>
                     <th className="pb-2 text-right font-medium">Bán Lỗ</th>
+                    <th className="pb-2 text-right font-medium">Chi Phí</th>
                     <th className="pb-2 text-right font-medium">Lợi Nhuận Bán Hàng</th>
                   </tr>
                 </thead>
@@ -250,6 +251,9 @@ export function CashFlowChart({ months }: { months: MonthlyFinancial[] }) {
                       </td>
                       <td className="py-2 text-right text-rose-600 dark:text-rose-400">
                         {m.salesLoss > 0 ? `-${formatVND(m.salesLoss)}` : "—"}
+                      </td>
+                      <td className="py-2 text-right tabular-nums text-rose-600 dark:text-rose-400">
+                        {m.monthlyExpense > 0 ? `-${formatVND(m.monthlyExpense)}` : formatVND(0)}
                       </td>
                       <td className="py-2 text-right">
                         <span

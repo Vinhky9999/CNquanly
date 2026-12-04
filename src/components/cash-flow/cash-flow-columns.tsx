@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn, formatDate, formatVND } from "@/lib/utils";
+import { monthLabelOf, vnMonthKey } from "@/lib/expense-month";
 import { deleteCashLedgerEntryAction } from "@/server/actions/cash-flow";
 import { CashEntryEditDialog } from "@/components/cash-flow/cash-entry-edit-dialog";
 
@@ -179,7 +180,11 @@ export const cashFlowColumns: ColumnDef<CashLedgerEntry, any>[] = [
         <span className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
           {row.original.description ?? "—"}
           {row.original.countsAsProfit &&
-            (Number(row.original.amount) < 0 ? <Badge variant="rose">Chi phí hằng tháng</Badge> : <Badge variant="success">Tính vào lãi</Badge>)}
+            (Number(row.original.amount) < 0 ? (
+              <Badge variant="rose">Chi phí hằng tháng · {monthLabelOf(row.original.expenseMonth ?? vnMonthKey(new Date(row.original.createdAt)))}</Badge>
+            ) : (
+              <Badge variant="success">Tính vào lãi</Badge>
+            ))}
           {loss > 0 && <Badge variant="rose">Bán lỗ -{formatVND(loss)}</Badge>}
           {gradingProfit !== null && (
             <Badge variant={gradingProfit < 0 ? "rose" : "success"}>

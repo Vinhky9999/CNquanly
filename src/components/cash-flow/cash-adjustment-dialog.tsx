@@ -8,6 +8,7 @@ import {
   createCashAdjustmentAction,
   type CashAdjustmentActionState,
 } from "@/server/actions/cash-flow";
+import { ExpenseMonthField } from "@/components/cash-flow/expense-month-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,10 +22,10 @@ import {
 
 const initialState: CashAdjustmentActionState = {};
 
-function SubmitButton() {
+function SubmitButton({ blocked }: { blocked: boolean }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" disabled={pending} className="w-full">
+    <Button type="submit" disabled={pending || blocked} className="w-full">
       {pending ? "Đang lưu..." : "Ghi nhận điều chỉnh"}
     </Button>
   );
@@ -34,6 +35,7 @@ export function CashAdjustmentDialog({ onSuccess }: { onSuccess?: () => void } =
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [countsAsProfit, setCountsAsProfit] = useState(false);
+  const [expenseMonth, setExpenseMonth] = useState("");
   const [state, formAction] = useFormState(createCashAdjustmentAction, initialState);
 
   // A fresh form every time the dialog opens.
@@ -41,6 +43,7 @@ export function CashAdjustmentDialog({ onSuccess }: { onSuccess?: () => void } =
     if (open) {
       setAmount("");
       setCountsAsProfit(false);
+      setExpenseMonth("");
     }
   }, [open]);
 
@@ -96,12 +99,13 @@ export function CashAdjustmentDialog({ onSuccess }: { onSuccess?: () => void } =
                 <span className="font-medium">Chi phí hằng tháng</span>
                 <span className="block text-xs text-muted-foreground">
                   {countsAsProfit
-                    ? "Số tiền sẽ bị trừ vào Lợi nhuận của tháng này trong báo cáo Tổng quan và file Excel."
+                    ? "Số tiền vừa trừ tiền mặt, vừa được ghi vào Chi phí của tháng hạch toán bên dưới (một giao dịch duy nhất, không trừ hai lần)."
                     : "Chọn nếu là chi phí cố định như thuê kho, đóng gói, phí dịch vụ… (không chọn thì chỉ trừ tiền mặt, không ảnh hưởng lãi)."}
                 </span>
               </span>
             </label>
           )}
+          {negative && countsAsProfit && <ExpenseMonthField value={expenseMonth} onChange={setExpenseMonth} />}
           {positive && (
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">
               <input
@@ -125,7 +129,7 @@ export function CashAdjustmentDialog({ onSuccess }: { onSuccess?: () => void } =
             <Label htmlFor="description">Lý do</Label>
             <Input id="description" name="description" required />
           </div>
-          <SubmitButton />
+          <SubmitButton blocked={negative && countsAsProfit && !expenseMonth} />
         </form>
       </DialogContent>
     </Dialog>
