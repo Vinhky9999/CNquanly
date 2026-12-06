@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Globe, Info, Link2, Loader2, PenLine, Plus, Search, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Info, Link2, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { EbayPageImport, type ImportedPage } from "@/components/consignment/ebay-page-import";
-import { fromLocalInput, formatDateTime, STATUS_LABEL, toLocalInput } from "@/components/consignment/format";
+import { fromLocalInput, formatDateTime, STATUS_LABEL } from "@/components/consignment/format";
 import { ImageGallery } from "@/components/consignment/image-gallery";
 import { filesToDataUrls } from "@/components/consignment/image-tools";
 import { parseEbayUrl } from "@/lib/ebay/url";
@@ -45,25 +44,6 @@ const EMPTY: Draft = {
   condition: "", description: "", notes: "", seller: "", currency: "USD", currentPrice: "", bidCount: "", endsAt: "", listingStatus: "ACTIVE", endPrice: "",
 };
 
-interface LookupListing {
-  title: string;
-  description: string | null;
-  images: string[];
-  seller: string | null;
-  currency: string | null;
-  currentPrice: number | null;
-  bidCount: number | null;
-  endsAt: string | null;
-  ended: boolean;
-  card: Record<"subject" | "setName" | "year" | "cardNumber" | "cardType" | "rarity" | "gradingCompany" | "grade" | "certNumber" | "condition", string | null>;
-}
-
-type LookupResponse =
-  | { ok: true; itemId: string; marketplace: string; url: string; listing: LookupListing; warnings: string[] }
-  | { ok: false; kind: string; error: string; itemId?: string; marketplace?: string; url?: string; existing?: { code: string; order: { customerName: string } } | null };
-
-/** Where the card's details came from. */
-type Source = "EBAY_API" | "EBAY_PAGE" | "MANUAL";
 
 interface OrderOption {
   id: string;
@@ -75,31 +55,6 @@ interface OrderOption {
 const NEW_ORDER = "__new";
 const s = (v: string | number | null | undefined) => (v === null || v === undefined ? "" : String(v));
 
-/** `unknownCurrency` is what the box shows when the listing did not say: USD for the API, empty for a page (the owner must fill it). */
-function draftFrom(listing: LookupListing, unknownCurrency = "USD"): Draft {
-  return {
-    ...EMPTY,
-    title: listing.title,
-    subject: s(listing.card.subject),
-    setName: s(listing.card.setName),
-    year: s(listing.card.year),
-    cardNumber: s(listing.card.cardNumber),
-    cardType: s(listing.card.cardType),
-    rarity: s(listing.card.rarity),
-    gradingCompany: s(listing.card.gradingCompany),
-    grade: s(listing.card.grade),
-    certNumber: s(listing.card.certNumber),
-    condition: s(listing.card.condition),
-    description: s(listing.description),
-    seller: s(listing.seller),
-    currency: listing.currency ?? unknownCurrency,
-    currentPrice: s(listing.currentPrice),
-    bidCount: s(listing.bidCount),
-    endsAt: toLocalInput(listing.endsAt),
-    listingStatus: listing.ended ? "ENDED" : "ACTIVE",
-  };
-}
-
 function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   // The label wraps the control, so clicking the text focuses it and screen readers announce it.
   return (
@@ -110,11 +65,10 @@ function Field({ label, children, className }: { label: string; children: React.
   );
 }
 
-// "Thêm thẻ ký gửi": paste an eBay link, check the preview, confirm. Without a link (or when eBay cannot be read) the
-// same form is filled by hand and photos are uploaded from the device. Nothing is saved before "Lưu ký gửi".
-export function AddConsignmentDialog({ onCreated, ebayConfigured }: { onCreated?: (item: ConsignmentItemDTO) => void; ebayConfigured?: boolean | null }) {
+// "Thêm thẻ ký gửi": the card is typed in by hand and its photos are uploaded from the device. The eBay link is optional and only
+// saved as a reference (nothing is read from eBay). Nothing is saved before "Lưu ký gửi".
+export function AddConsignmentDialog({ onCreated }: { onCreated?: (item: ConsignmentItemDTO) => void }) {
   const [open, setOpen] = useState(false);
-  const [stage, setStage] = useState<"start" | "form">("start");
 
   const [orders, setOrders] = useState<OrderOption[]>([]);
   const [orderCode, setOrderCode] = useState(NEW_ORDER);
@@ -122,20 +76,7 @@ export function AddConsignmentDialog({ onCreated, ebayConfigured }: { onCreated?
   const [customerContact, setCustomerContact] = useState("");
 
   const [url, setUrl] = useState("");
-  const [looking, setLooking] = useState(false);
-  const [notice, setNotice] = useState<{ tone: "error" | "warn" | "ok"; text: string } | null>(null);
-  const [warnings, setWarnings] = useState<string[]>([]);
-  const [meta, setMeta] = useState<{ itemId: string; marketplace: string; url: string } | null>(null);
-  const [source, setSource] = useState<Source>("MANUAL");
-  const fromEbay = source !== "MANUAL";
-  // The "read from the eBay page" panel, and what it found / could not find on the last page.
-  const [showPage, setShowPage] = useState(false);
-  const [pageReport, setPageReport] = useState<{ read: string[]; missing: string[] } | null>(null);
-  const configuredRef = useRef(ebayConfigured);
-  configuredRef.current = ebayConfigured;
-
   const [draft, setDraft] = useState<Draft>(EMPTY);
-  const [ebayImages, setEbayImages] = useState<string[]>([]);
   const [uploads, setUploads] = useState<string[]>([]);
   const [processing, setProcessing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -151,17 +92,8 @@ export function AddConsignmentDialog({ onCreated, ebayConfigured }: { onCreated?
   }, []);
 
   const resetCard = useCallback(() => {
-    setStage("start");
     setUrl("");
-    setNotice(null);
-    setWarnings([]);
-    setMeta(null);
-    setSource("MANUAL");
-    setPageReport(null);
-    // Without eBay API keys the page reader is the way to get a link's details, so it is open from the start.
-    setShowPage(configuredRef.current === false);
     setDraft(EMPTY);
-    setEbayImages([]);
     setUploads([]);
   }, []);
 
@@ -176,112 +108,13 @@ export function AddConsignmentDialog({ onCreated, ebayConfigured }: { onCreated?
   }, [open, resetCard, loadOrders]);
 
   const chosenOrder = orders.find((o) => o.code === orderCode);
-  // The link typed above, when it is a valid eBay item link: the page reader opens it in a new tab.
-  const typedLink = (() => {
-    const parsed = url.trim() ? parseEbayUrl(url) : null;
-    return parsed?.ok ? parsed.value.url : null;
-  })();
-
-  async function lookup() {
-    if (!url.trim()) {
-      setNotice({ tone: "error", text: "Hãy dán link sản phẩm eBay." });
-      return;
-    }
-    setLooking(true);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/consignment/ebay/lookup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) });
-      const json = (await res.json().catch(() => null)) as LookupResponse | null;
-      if (!json) throw new Error("Không nhận được phản hồi.");
-      if (!json.ok) {
-        if (json.kind === "INVALID_URL") {
-          setNotice({ tone: "error", text: json.error });
-          return;
-        }
-        // The API could not read it (no keys, listing gone, network...). The page reader needs no keys, so it opens next to the
-        // message; the Item ID is kept (so the card can be tracked later) whichever way the details are entered.
-        if (stage === "start") {
-          setMeta(json.itemId ? { itemId: json.itemId, marketplace: json.marketplace ?? "EBAY_US", url: json.url ?? url } : null);
-          setSource("MANUAL");
-          setDraft(EMPTY);
-          setEbayImages([]);
-          setPageReport(null);
-        }
-        setWarnings(json.existing ? [`Item ID này đã có trong hồ sơ ký gửi (${json.existing.code}, khách ${json.existing.order.customerName}).`] : []);
-        setNotice({ tone: "warn", text: `${json.error} Bạn có thể đọc thông tin từ trang eBay (không cần khoá) ở khung bên dưới, hoặc nhập tay.` });
-        setShowPage(true);
-        return;
-      }
-      setMeta({ itemId: json.itemId, marketplace: json.marketplace, url: json.url });
-      setSource("EBAY_API");
-      setPageReport(null);
-      setShowPage(false);
-      setDraft(draftFrom(json.listing));
-      setEbayImages(json.listing.images);
-      setWarnings(json.warnings);
-      setNotice({ tone: "ok", text: `Đã lấy thông tin từ eBay (Item ID ${json.itemId}). Kiểm tra lại rồi bấm “Lưu ký gửi”.` });
-      setStage("form");
-    } catch (err) {
-      setNotice({ tone: "error", text: err instanceof Error ? err.message : "Không lấy được thông tin. Thử lại hoặc nhập tay." });
-    } finally {
-      setLooking(false);
-    }
-  }
-
-  function startManual() {
-    // A valid link typed above is kept (its Item ID is saved with the card); an unreadable one is simply left out.
-    const typed = url.trim() ? parseEbayUrl(url) : null;
-    setMeta(typed?.ok ? { itemId: typed.value.itemId, marketplace: typed.value.marketplace, url: typed.value.url } : null);
-    setSource("MANUAL");
-    setPageReport(null);
-    setShowPage(false);
-    setDraft(EMPTY);
-    setEbayImages([]);
-    setNotice(null);
-    setWarnings([]);
-    setStage("form");
-  }
-
-  // A page that the owner copied from his own browser was read: fill the form from it, nothing is saved yet.
-  function applyPage(page: ImportedPage) {
-    const l = page.listing;
-    const typed = url.trim() ? parseEbayUrl(url) : null;
-    const extra: string[] = [];
-    if (typed?.ok && page.itemId && typed.value.itemId !== page.itemId) {
-      extra.push(`Link đã nhập là Item ID ${typed.value.itemId} nhưng trang vừa đọc là Item ID ${page.itemId}. Hệ thống dùng Item ID của trang.`);
-    }
-    if (l.currency && l.currency !== "USD") extra.push(`Giá eBay tính bằng ${l.currency}. Biểu phí tính bằng USD nên khi chốt hãy nhập giá End quy đổi ra USD.`);
-
-    setMeta(page.itemId ? { itemId: page.itemId, marketplace: page.marketplace ?? "EBAY_US", url: page.url ?? `https://www.ebay.com/itm/${page.itemId}` } : null);
-    if (page.url) setUrl(page.url);
-    setSource("EBAY_PAGE");
-    setDraft(draftFrom({ ...l }, ""));
-    setEbayImages(l.images);
-    setPageReport({ read: page.read, missing: page.missing });
-    setWarnings([...page.warnings, ...extra]);
-    setNotice({ tone: "ok", text: `Đã đọc trang eBay${page.itemId ? ` (Item ID ${page.itemId})` : ""}. Kiểm tra lại từng ô rồi bấm “Lưu ký gửi”.` });
-    setShowPage(false);
-    setStage("form");
-
-    if (page.itemId) {
-      fetch(`/api/consignment/ebay/check?itemId=${encodeURIComponent(page.itemId)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j: { existing?: { code: string; customerName: string } | null } | null) => {
-          if (j?.existing) {
-            const note = `Item ID này đã có trong hồ sơ ký gửi (${j.existing.code}, khách ${j.existing.customerName}).`;
-            setWarnings((w) => (w.includes(note) ? w : [...w, note]));
-          }
-        })
-        .catch(() => {});
-    }
-  }
 
   async function pickFiles(files: FileList) {
     setProcessing(true);
     try {
       const { urls, errors } = await filesToDataUrls(files);
       errors.forEach((e) => toast.error(e));
-      if (urls.length) setUploads((prev) => [...prev, ...urls].slice(0, 12 - ebayImages.length));
+      if (urls.length) setUploads((prev) => [...prev, ...urls].slice(0, 12));
     } finally {
       setProcessing(false);
     }
@@ -300,30 +133,32 @@ export function AddConsignmentDialog({ onCreated, ebayConfigured }: { onCreated?
       toast.error("Đã bán thì phải nhập giá End.");
       return;
     }
-    // A page may print a price without saying which currency (a bare "$"): the owner has to say it, it is never assumed.
     if (draft.currentPrice.trim() && !/^[A-Za-z]{3}$/.test(draft.currency.trim())) {
       toast.error("Nhập loại tiền của giá (3 chữ cái, ví dụ USD).");
       return;
     }
+    // The link is optional; when given it must be a real eBay item link (its Item ID is saved so the same card is not added twice).
+    const typed = url.trim() ? parseEbayUrl(url) : null;
+    if (typed && !typed.ok) {
+      toast.error(typed.error);
+      return;
+    }
     setSaving(true);
     try {
-      // A link that is not a valid eBay link is left out (hand entry), a valid one is kept so the card can be tracked later.
-      const typed = url.trim() ? parseEbayUrl(url) : null;
-      const linkToSave = meta?.url ?? (typed?.ok ? typed.value.url : null);
       const body = {
         orderCode: orderCode === NEW_ORDER ? null : orderCode,
         customerName: orderCode === NEW_ORDER ? customerName : null,
         customerContact: orderCode === NEW_ORDER ? customerContact : null,
-        ebayUrl: linkToSave,
-        ebayMarketplace: meta?.marketplace ?? (typed?.ok ? typed.value.marketplace : null),
-        dataSource: source,
+        ebayUrl: typed?.ok ? typed.value.url : null,
+        ebayMarketplace: typed?.ok ? typed.value.marketplace : null,
+        dataSource: "MANUAL",
         title: draft.title,
         subject: draft.subject, setName: draft.setName, year: draft.year, cardNumber: draft.cardNumber, cardType: draft.cardType, rarity: draft.rarity,
         gradingCompany: draft.gradingCompany, grade: draft.grade, certNumber: draft.certNumber, condition: draft.condition,
         description: draft.description, notes: draft.notes, seller: draft.seller, currency: draft.currency || "USD",
         currentPrice: draft.currentPrice, bidCount: draft.bidCount, endsAt: fromLocalInput(draft.endsAt),
         listingStatus: draft.listingStatus, endPrice: draft.listingStatus === "SOLD" ? draft.endPrice : null,
-        imageUrls: ebayImages, uploads,
+        imageUrls: [], uploads,
       };
       const res = await fetch("/api/consignment/items", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const json = await res.json().catch(() => null);
@@ -346,15 +181,8 @@ export function AddConsignmentDialog({ onCreated, ebayConfigured }: { onCreated?
     }
   }
 
-  const galleryImages = [
-    ...ebayImages.map((src, i) => ({ id: `e${i}`, src, label: "Ảnh eBay" })),
-    ...uploads.map((src, i) => ({ id: `u${i}`, src, label: "Ảnh tải lên" })),
-  ];
-  const removeImage = (id: string) => {
-    const n = Number(id.slice(1));
-    if (id.startsWith("e")) setEbayImages((prev) => prev.filter((_, i) => i !== n));
-    else setUploads((prev) => prev.filter((_, i) => i !== n));
-  };
+  const galleryImages = uploads.map((src, i) => ({ id: `u${i}`, src, label: "Ảnh tải lên" }));
+  const removeImage = (id: string) => setUploads((prev) => prev.filter((_, i) => i !== Number(id.slice(1))));
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -367,9 +195,7 @@ export function AddConsignmentDialog({ onCreated, ebayConfigured }: { onCreated?
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>Thêm thẻ ký gửi</DialogTitle>
-          <DialogDescription>
-            Dán link eBay rồi bấm “Lấy thông tin”. Chưa có khoá eBay API thì dùng “Đọc từ trang eBay” (không cần khoá) hoặc nhập tay và tải ảnh lên.
-          </DialogDescription>
+          <DialogDescription>Nhập thông tin thẻ và tải ảnh lên từ thiết bị. Link eBay là tuỳ chọn, chỉ để lưu tham khảo.</DialogDescription>
         </DialogHeader>
 
         {/* Customer / order */}
@@ -406,106 +232,22 @@ export function AddConsignmentDialog({ onCreated, ebayConfigured }: { onCreated?
           )}
         </section>
 
-        {/* eBay link */}
         <section className="space-y-2" aria-label="Link eBay">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Label className="flex items-center gap-1.5 text-xs">
-              <Link2 className="h-3.5 w-3.5" />
-              Link sản phẩm eBay (Auction)
-            </Label>
-            {ebayConfigured === false && (
-              <span className="text-[11px] text-amber-600 dark:text-amber-400">Chưa có khoá eBay API: dùng “Đọc từ trang eBay” hoặc nhập tay</span>
-            )}
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void lookup();
-                }
-              }}
-              placeholder="https://www.ebay.com/itm/123456789012"
-              aria-label="Link eBay"
-              className="flex-1"
-            />
-            <Button type="button" onClick={lookup} disabled={looking} className="shrink-0">
-              {looking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-              Lấy thông tin
-            </Button>
-            <Button type="button" variant={showPage ? "secondary" : "outline"} onClick={() => setShowPage((v) => !v)} aria-expanded={showPage} className="shrink-0">
-              <Globe className="h-4 w-4" />
-              Đọc từ trang eBay
-            </Button>
-            {stage === "start" && (
-              <Button type="button" variant="outline" onClick={startManual} className="shrink-0">
-                <PenLine className="h-4 w-4" />
-                Nhập tay
-              </Button>
-            )}
-          </div>
-          {notice && (
-            <p
-              role="status"
-              className={
-                notice.tone === "ok"
-                  ? "flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400"
-                  : notice.tone === "warn"
-                    ? "flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
-                    : "flex items-start gap-2 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger"
-              }
-            >
-              {notice.tone === "ok" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />}
-              <span>{notice.text}</span>
-            </p>
-          )}
-          {warnings.map((w) => (
-            <p key={w} className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              {w}
-            </p>
-          ))}
+          <Label className="flex items-center gap-1.5 text-xs">
+            <Link2 className="h-3.5 w-3.5" />
+            Link sản phẩm eBay (tuỳ chọn)
+          </Label>
+          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.ebay.com/itm/123456789012" aria-label="Link eBay" />
         </section>
 
-        {showPage && <EbayPageImport openUrl={typedLink} onParsed={applyPage} />}
+        <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
+          <div className="space-y-2">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Hình ảnh ({galleryImages.length})</p>
+            <ImageGallery images={galleryImages} alt={draft.title || "Ảnh thẻ"} onDelete={removeImage} onPickFiles={pickFiles} busy={processing} />
+            <p className="text-[11px] text-muted-foreground">Ảnh tải lên được thu nhỏ trước khi lưu.</p>
+          </div>
 
-        {stage === "form" && (
-          <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
-            <div className="space-y-2">
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Hình ảnh ({galleryImages.length})</p>
-              <ImageGallery images={galleryImages} alt={draft.title || "Ảnh thẻ"} onDelete={removeImage} onPickFiles={pickFiles} busy={processing} />
-              <p className="text-[11px] text-muted-foreground">{fromEbay ? "Ảnh eBay được lưu thêm một bản vào hồ sơ. " : ""}Ảnh tải lên được thu nhỏ trước khi lưu.</p>
-            </div>
-
-            <div className="space-y-4">
-              <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span
-                  className={
-                    source === "EBAY_API"
-                      ? "rounded bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-400"
-                      : source === "EBAY_PAGE"
-                        ? "rounded bg-sky-500/15 px-1.5 py-0.5 font-semibold text-sky-700 dark:text-sky-400"
-                        : "rounded bg-slate-500/15 px-1.5 py-0.5 font-semibold"
-                  }
-                >
-                  {source === "EBAY_API" ? "Lấy từ eBay API" : source === "EBAY_PAGE" ? "Đọc từ trang eBay" : "Nhập tay"}
-                </span>
-                {meta && <span>Item ID {meta.itemId}</span>}
-              </p>
-              {pageReport && (
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  Đã đọc: {pageReport.read.join(", ") || "chưa có gì"}.
-                  {pageReport.missing.length > 0 && (
-                    <>
-                      {" "}
-                      Chưa đọc được (nhập tay nếu cần): <span className="text-amber-600 dark:text-amber-400">{pageReport.missing.join(", ")}</span>.
-                    </>
-                  )}
-                </p>
-              )}
-
+          <div className="space-y-4">
               <Field label="Tên sản phẩm (Title)">
                 <Input value={draft.title} onChange={(e) => set({ title: e.target.value })} maxLength={300} required />
               </Field>
@@ -580,7 +322,6 @@ export function AddConsignmentDialog({ onCreated, ebayConfigured }: { onCreated?
               </div>
             </div>
           </div>
-        )}
       </DialogContent>
     </Dialog>
   );

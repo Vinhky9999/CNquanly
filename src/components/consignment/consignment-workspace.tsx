@@ -57,7 +57,6 @@ export function ConsignmentWorkspace() {
   const [dateTo, setDateTo] = useState("");
   const [summary, setSummary] = useState<ConsignmentSummary>(EMPTY_SUMMARY);
   const [summaryError, setSummaryError] = useState(false);
-  const [ebayConfigured, setEbayConfigured] = useState<boolean | null>(null);
 
   // The same filters feed the table and the dashboard totals, so the numbers always describe what the table lists.
   const filters = useMemo<Record<string, string>>(() => {
@@ -103,7 +102,6 @@ export function ConsignmentWorkspace() {
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => {
           if (cancelled || !j) return;
-          setEbayConfigured(Boolean(j.configured));
           if (j.checked > 0) refreshAll();
         })
         .catch(() => {});
@@ -131,13 +129,6 @@ export function ConsignmentWorkspace() {
           </Link>
         </Button>
       </div>
-
-      {ebayConfigured === false && (
-        <p className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          Chưa có khoá eBay API (EBAY_CLIENT_ID / EBAY_CLIENT_SECRET) nên hệ thống không tự đọc được link eBay. Không cần khoá vẫn lấy được thông tin: trong “Thêm thẻ ký gửi” chọn “Đọc từ trang eBay”, và ở từng thẻ bấm “Cập nhật từ trang eBay” để làm mới giá (giá không tự cập nhật khi chưa có khoá). Cũng có thể nhập tay; hướng dẫn trong DEPLOYMENT.md.
-        </p>
-      )}
 
       <section aria-label="Thống kê tài chính" className="space-y-2">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -202,7 +193,7 @@ export function ConsignmentWorkspace() {
             <Input value={orderCode} onChange={(e) => setOrderCode(e.target.value)} placeholder="Mã đơn" aria-label="Lọc theo mã đơn" className="h-10 w-[130px] rounded-xl bg-input" />
             <DateRangeFilter dateFrom={dateFrom} dateTo={dateTo} onDateFromChange={setDateFrom} onDateToChange={setDateTo} />
             <div className="sm:ml-auto">
-              <AddConsignmentDialog ebayConfigured={ebayConfigured} onCreated={refreshAll} />
+              <AddConsignmentDialog onCreated={refreshAll} />
             </div>
           </>
         }

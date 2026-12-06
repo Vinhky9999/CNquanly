@@ -173,6 +173,8 @@ Trợ lý học được những quy tắc bạn đặt ra và nhớ sang các l
 
 Mục **Ký gửi** (thanh bên) quản lý thẻ khách gửi bán đấu giá trên eBay qua Probstein: dán link eBay, hệ thống lấy ảnh và thông tin, theo dõi giá, rồi tính phí Probstein, phí dịch vụ của shop và tiền khách nhận. Mọi số tiền ở module này tính bằng **USD**; module không ghi gì vào Dòng tiền (VND) của shop.
 
+> **Thêm thẻ chỉ bằng tay:** hộp "Thêm thẻ ký gửi" chỉ còn nhập tay và tải ảnh lên (link eBay là tuỳ chọn, chỉ lưu để tham khảo và chống nhập trùng Item ID). Chức năng tự lấy thông tin từ eBay khi thêm thẻ (bằng khoá API hoặc đọc từ trang eBay) đã gỡ khỏi hộp này. Các nút ở trang chi tiết thẻ (Cập nhật từ eBay / Cập nhật từ trang eBay) và phần mô tả eBay bên dưới vẫn còn, nhưng không còn dùng khi thêm thẻ.
+
 ### Công thức (không đổi)
 
 - Phí Probstein = tính theo **biểu phí đã cấu hình** (phần trăm và / hoặc phí cố định, có thể có mức tối thiểu; chọn tính theo khoảng giá hoặc lũy tiến).
