@@ -6,11 +6,12 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { BOOKMARKLET_HREF } from "@/lib/ebay/bookmarklet";
-import { looksLikePageSource, parseEbayPage, unwrapClipboardText, type PageDocument, type PageParseResult } from "@/lib/ebay/page";
+import { bookmarkletHref } from "@/lib/ebay/bookmarklet";
+import { EBAY_IMPORT_EVENT, type EbayImportDetail, type ImportedPage } from "@/components/consignment/ebay-live-bridge";
+import { looksLikePageSource, parseEbayPage, unwrapClipboardText, type PageDocument } from "@/lib/ebay/page";
 import { isEbayHost } from "@/lib/ebay/url";
 
-export type ImportedPage = Extract<PageParseResult, { ok: true }> & { capturedAt: Date | null };
+export type { ImportedPage };
 
 const parseDom = (html: string) => new DOMParser().parseFromString(html, "text/html") as unknown as PageDocument;
 
@@ -22,6 +23,7 @@ export function EbayPageImport({
   openUrl,
   expectedItemId,
   onParsed,
+  claimLive = false,
   title = "Đọc thông tin từ trang eBay (không cần khoá API)",
 }: {
   /** The eBay link to open in a new tab, when there is one. */
@@ -29,6 +31,8 @@ export function EbayPageImport({
   /** When set, only the page of this listing is accepted (updating a card that already exists). */
   expectedItemId?: string | null;
   onParsed: (page: ImportedPage) => void;
+  /** Take the page that the bookmark button sends from the eBay tab opened here (the add dialog does; it fills its form with it). */
+  claimLive?: boolean;
   title?: string;
 }) {
   const [busy, setBusy] = useState(false);
@@ -40,9 +44,35 @@ export function EbayPageImport({
   latest.current = { onParsed, expectedItemId };
 
   // The bookmark address is a javascript: link: it is set on the element directly because React does not render those.
+  // The address of this CardNest is baked into the button, so the page it sends only ever goes back here.
+  const [bookmarkHref, setBookmarkHref] = useState("");
   useEffect(() => {
-    bookmarkRef.current?.setAttribute("href", BOOKMARKLET_HREF);
+    const href = bookmarkletHref(window.location.origin);
+    setBookmarkHref(href);
+    bookmarkRef.current?.setAttribute("href", href);
   }, []);
+
+  // A page sent by the bookmark button from the eBay tab that was opened with "Mở trang eBay".
+  useEffect(() => {
+    if (!claimLive) return;
+    const onImport = (event: Event) => {
+      const detail = (event as CustomEvent<EbayImportDetail>).detail;
+      if (detail.claimed) return;
+      if (latest.current.expectedItemId && detail.page.itemId !== latest.current.expectedItemId) return;
+      detail.claimed = true;
+      setError(null);
+      latest.current.onParsed(detail.page);
+    };
+    window.addEventListener(EBAY_IMPORT_EVENT, onImport);
+    return () => window.removeEventListener(EBAY_IMPORT_EVENT, onImport);
+  }, [claimLive]);
+
+  // Opened by name from here (not as a plain link) so the eBay tab can answer this tab.
+  function openEbay() {
+    if (!openUrl) return;
+    const win = window.open(openUrl, "cardnest-ebay");
+    if (!win) toast.error("Trình duyệt chặn cửa sổ mới. Hãy cho phép cửa sổ bật lên cho trang này rồi bấm lại.");
+  }
 
   const handleText = useCallback(
     async (raw: string) => {
@@ -116,7 +146,7 @@ export function EbayPageImport({
 
   async function copyBookmark() {
     try {
-      await navigator.clipboard.writeText(BOOKMARKLET_HREF);
+      await navigator.clipboard.writeText(bookmarkHref);
       toast.success("Đã sao chép mã nút dấu trang");
     } catch {
       toast.error("Không sao chép được. Hãy kéo nút lên thanh dấu trang.");
@@ -139,11 +169,9 @@ export function EbayPageImport({
         <li className="flex flex-wrap items-center gap-2">
           <span className="font-medium">1.</span>
           {openUrl ? (
-            <Button asChild type="button" variant="outline" size="sm">
-              <a href={openUrl} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="h-4 w-4" />
-                Mở trang eBay
-              </a>
+            <Button type="button" variant="outline" size="sm" onClick={openEbay}>
+              <ExternalLink className="h-4 w-4" />
+              Mở trang eBay
             </Button>
           ) : (
             <Button type="button" variant="outline" size="sm" disabled title="Dán link eBay vào ô phía trên trước">
@@ -154,11 +182,11 @@ export function EbayPageImport({
           <span className="text-muted-foreground">{openUrl ? "(mở ở tab mới, đợi trang tải xong)" : "(dán link eBay vào ô phía trên, hoặc tự mở trang sản phẩm)"}</span>
         </li>
         <li>
-          <span className="font-medium">2.</span> Trên trang eBay: bấm dấu trang <b>“Lấy sang CardNest”</b> (cài một lần, xem bên dưới). Không cài thì nhấn <kbd className="rounded border px-1 text-xs">Ctrl+U</kbd>, rồi{" "}
+          <span className="font-medium">2.</span> Trên tab eBay vừa mở: bấm dấu trang <b>“Lấy sang CardNest”</b> (cài một lần, xem bên dưới). Thông tin tự chuyển sang đây, không cần bước 3. Không cài dấu trang thì nhấn <kbd className="rounded border px-1 text-xs">Ctrl+U</kbd>, rồi{" "}
           <kbd className="rounded border px-1 text-xs">Ctrl+A</kbd>, <kbd className="rounded border px-1 text-xs">Ctrl+C</kbd>.
         </li>
         <li className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">3.</span> Quay lại đây và nhấn <kbd className="rounded border px-1 text-xs">Ctrl+V</kbd> hoặc
+          <span className="font-medium">3.</span> (Chỉ khi không dùng dấu trang) quay lại đây và nhấn <kbd className="rounded border px-1 text-xs">Ctrl+V</kbd> hoặc
           <Button type="button" size="sm" onClick={pasteFromClipboard} disabled={busy}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardPaste className="h-4 w-4" />}
             Dán từ clipboard
@@ -230,7 +258,10 @@ export function EbayPageImport({
             </Button>
             rồi tạo dấu trang mới (<kbd className="rounded border px-1 text-xs">Ctrl+D</kbd>), đặt tên “Lấy sang CardNest” và dán mã vào ô địa chỉ (URL) của dấu trang.
           </li>
-          <li>Khi đang mở trang sản phẩm eBay, bấm dấu trang đó. Thấy thông báo “Đã sao chép trang eBay” thì quay lại đây nhấn Ctrl+V.</li>
+          <li>
+            Mở trang eBay bằng nút “Mở trang eBay” ở trên rồi bấm dấu trang. Thẻ đã có trong Ký gửi thì CardNest <b>tự cập nhật giá, lượt đấu giá, giờ kết thúc khoảng mỗi phút</b> chừng nào hai tab còn mở (dấu hiệu: ô xanh “CardNest đang theo dõi” trên trang eBay; bấm vào ô đó để dừng). Mở trang eBay theo cách khác thì dấu trang chỉ sao chép trang, quay lại đây nhấn Ctrl+V.
+          </li>
+          <li>Theo dõi liên tục là trình duyệt của bạn tự đọc lại đúng trang đó mỗi phút (như bấm tải lại). Điều khoản eBay hạn chế công cụ tự động; nếu eBay chặn hoặc hỏi xác minh, dấu trang tự dừng và không cố vượt. Muốn ổn định hoàn toàn nên dùng khoá API chính thức.</li>
           <li>Trên điện thoại không dùng được cách này: hãy nhập tay hoặc dùng máy tính.</li>
         </ol>
       </details>

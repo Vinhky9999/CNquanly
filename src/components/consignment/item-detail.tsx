@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { fromLocalInput, formatDateTime, formatMoney, formatUSD, formatUSDSigned, STATUS_LABEL, STATUS_VARIANT, timeLeft, toLocalInput } from "@/components/consignment/format";
 import { ImageGallery } from "@/components/consignment/image-gallery";
 import { filesToDataUrls } from "@/components/consignment/image-tools";
+import { CONSIGNMENT_CHANGED_EVENT } from "@/components/consignment/ebay-live-bridge";
 import { PageUpdateDialog } from "@/components/consignment/page-update-dialog";
 import type { ConsignmentItemDTO, FeeScheduleDTO, ListingStatus } from "@/lib/consignment/types";
 import { cn } from "@/lib/utils";
@@ -122,6 +123,24 @@ export function ItemDetail({ initial }: { initial: ConsignmentItemDTO }) {
       .then((j) => j && setApiConfigured(Boolean(j.configured)))
       .catch(() => {});
   }, []);
+
+  // A followed eBay page just changed this card (see EbayLiveBridge): load the new figures.
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      if ((event as CustomEvent<{ cardId?: string }>).detail?.cardId !== initial.id) return;
+      fetch(`/api/consignment/items/${initial.id}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (j?.item) {
+            resync(j.item);
+            setPageOpen(false);
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener(CONSIGNMENT_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(CONSIGNMENT_CHANGED_EVENT, onChanged);
+  }, [initial.id, resync]);
 
   // Runs a request, shows the error as a toast, and replaces the card with the answer.
   async function run(key: string, work: () => Promise<{ item?: ConsignmentItemDTO } & Record<string, any>>, success?: string) {

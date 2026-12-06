@@ -6,6 +6,7 @@ import { AlertTriangle, Settings2 } from "lucide-react";
 
 import { DataTable } from "@/components/data-table";
 import { DateRangeFilter } from "@/components/inventory/date-range-filter";
+import { CONSIGNMENT_CHANGED_EVENT } from "@/components/consignment/ebay-live-bridge";
 import { AddConsignmentDialog } from "@/components/consignment/add-consignment-dialog";
 import { consignmentColumns } from "@/components/consignment/consignment-columns";
 import { formatUSD } from "@/components/consignment/format";
@@ -93,6 +94,13 @@ export function ConsignmentWorkspace() {
     refresh();
     loadSummary();
   }, [refresh, loadSummary]);
+
+  // A followed eBay page just changed a card (see EbayLiveBridge): reload the list and the totals.
+  useEffect(() => {
+    const onChanged = () => refreshAll();
+    window.addEventListener(CONSIGNMENT_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(CONSIGNMENT_CHANGED_EVENT, onChanged);
+  }, [refreshAll]);
 
   // While the page is open, cards still waiting for an auction result are re-read from eBay (at most every 2 minutes per card).
   useEffect(() => {

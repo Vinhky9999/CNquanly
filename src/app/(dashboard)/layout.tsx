@@ -7,6 +7,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { ContentContainer } from "@/components/layout/content-container";
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
+import { EbayLiveBridge } from "@/components/consignment/ebay-live-bridge";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
@@ -24,6 +25,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <ContentContainer>{children}</ContentContainer>
         </main>
         <AssistantWidget />
+        <EbayLiveBridge />
       </div>
     </div>
   );

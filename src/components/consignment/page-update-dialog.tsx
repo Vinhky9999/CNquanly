@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EbayPageImport, type ImportedPage } from "@/components/consignment/ebay-page-import";
 import { formatDateTime, formatMoney, STATUS_LABEL } from "@/components/consignment/format";
+import { buildPageUpdate } from "@/lib/consignment/page-update";
 import type { ConsignmentItemDTO } from "@/lib/consignment/types";
 
 interface Row {
@@ -15,21 +16,6 @@ interface Row {
   after: string;
   /** The page gave a value, so it will be written to the card. */
   apply: boolean;
-}
-
-/** What to send to the card for this page: only what the page really said, never an empty value. */
-export function updateFromPage(page: ImportedPage): Record<string, unknown> {
-  const l = page.listing;
-  const body: Record<string, unknown> = { pageSync: true, listingStatus: l.ended ? "ENDED" : "ACTIVE" };
-  // A price without a known currency is not applied: a bare "$" could be dollars of any country.
-  if (l.currentPrice !== null && l.currency) {
-    body.currentPrice = l.currentPrice;
-    body.currency = l.currency;
-  }
-  if (l.bidCount !== null) body.bidCount = l.bidCount;
-  if (l.endsAt) body.endsAt = l.endsAt;
-  if (l.seller) body.seller = l.seller;
-  return body;
 }
 
 // "Cập nhật từ trang eBay": the keyless way to refresh a card's live auction figures. The owner copies the listing page from
@@ -128,7 +114,7 @@ export function PageUpdateDialog({
               <Button type="button" variant="outline" onClick={() => setPage(null)} disabled={busy}>
                 Đọc lại trang khác
               </Button>
-              <Button type="button" onClick={() => void onApply(updateFromPage(page))} disabled={busy}>
+              <Button type="button" onClick={() => void onApply(buildPageUpdate(page.listing))} disabled={busy}>
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                 Áp dụng
               </Button>
