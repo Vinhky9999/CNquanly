@@ -83,6 +83,8 @@ export interface ConsignmentItemDTO {
   currency: string;
   currentPrice: number | null;
   endPrice: number | null;
+  /** The End price was set by the system from the last tracked price and is not confirmed yet. */
+  endPriceAuto: boolean;
   bidCount: number | null;
   endsAt: string | null;
   feeScheduleId: string | null;

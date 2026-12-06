@@ -154,7 +154,7 @@ export async function updateItem(id: string, patch: UpdateItemInput): Promise<vo
   if (!existing) throw new ConsignmentError("Không tìm thấy thẻ ký gửi.", 404);
   if (patch.feeScheduleId !== undefined) await assertScheduleExists(patch.feeScheduleId);
   if (patch.pageSync) {
-    if (existing.listingStatus === "SOLD" || existing.listingStatus === "UNSOLD") throw new ConsignmentError("Thẻ đã xác nhận kết quả đấu giá nên không cập nhật từ trang eBay nữa.", 409);
+    if ((existing.listingStatus === "SOLD" && !existing.endPriceAuto) || existing.listingStatus === "UNSOLD") throw new ConsignmentError("Thẻ đã xác nhận kết quả đấu giá nên không cập nhật từ trang eBay nữa.", 409);
     if (!existing.ebayItemId) throw new ConsignmentError("Thẻ không có Item ID eBay nên không cập nhật từ trang eBay được.");
   }
 
@@ -196,9 +196,12 @@ export async function updateItem(id: string, patch: UpdateItemInput): Promise<vo
       const price = patch.endPrice !== undefined ? patch.endPrice : existing.endPrice !== null ? Number(existing.endPrice) : null;
       if (!(price && price > 0)) throw new ConsignmentError("Đã bán thì phải nhập giá End lớn hơn 0.");
       data.endPrice = price;
+      // Typing or confirming the End price (even the same figure) makes it the owner's; only a bare status change leaves it as it was.
+      if (patch.endPrice !== undefined) data.endPriceAuto = false;
     } else {
       if (priceGiven) throw new ConsignmentError("Chỉ thẻ ở trạng thái “Đã bán” mới có giá End. Hãy chọn trạng thái Đã bán.");
       data.endPrice = null;
+      data.endPriceAuto = false;
     }
     data.listingStatus = finalStatus;
     // A confirmed result stops the tracking error from lingering on screen.
@@ -235,6 +238,7 @@ export async function addPayment(itemId: string, input: { amount: number; paidAt
   ]);
   if (!item) throw new ConsignmentError("Không tìm thấy thẻ ký gửi.", 404);
   const finance = computeItemFinance(item, schedules);
+  if (item.endPriceAuto) throw new ConsignmentError("Giá End đang là giá hệ thống tự đặt khi đấu giá kết thúc, chưa được bạn xác nhận. Hãy xác nhận (hoặc sửa) giá End thực tế trước khi ghi nhận thanh toán.");
   if (finance.basis !== "FINAL" || !finance.fees || finance.remaining === null) {
     throw new ConsignmentError(finance.problem ?? "Chỉ ghi nhận thanh toán sau khi đã xác nhận đã bán và có giá End.");
   }

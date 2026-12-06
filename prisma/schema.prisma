@@ -561,6 +561,8 @@ model ConsignmentItem {
   currency      String                   @default("USD")
   currentPrice  Decimal?                 @db.Decimal(14, 2) // giá hiện tại; khi đã kết thúc là giá cuối đã theo dõi
   endPrice      Decimal?                 @db.Decimal(14, 2) // giá End đã xác nhận (chỉ có khi SOLD)
+  // true: giá End do hệ thống tự đặt bằng giá cuối đã theo dõi khi đấu giá kết thúc, chủ shop chưa xác nhận (chưa tính vào thống kê, chưa ghi được thanh toán).
+  endPriceAuto  Boolean                  @default(false)
   bidCount      Int?
   endsAt        DateTime?
 

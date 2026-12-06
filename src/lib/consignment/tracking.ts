@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { ebayConfigured, fetchEbayItem } from "@/lib/ebay/client";
 import { mapEbayItem } from "@/lib/ebay/map";
 import { ConsignmentError } from "@/lib/consignment/mutations";
+import { finalizeEndedItems } from "@/lib/consignment/finalize";
 
 // Keeps the auction figures of a card in step with eBay. It only ever updates the live auction fields (price, bids, end
 // time, status): the card details the owner may have edited are left alone. A confirmed result (SOLD / UNSOLD) is never touched.
@@ -58,6 +59,8 @@ const BATCH = 25;
 
 /** Refreshes the cards still waiting for a result. Called while the Ký gửi page is open, and by the optional cron route. */
 export async function refreshActiveItems(now = new Date()): Promise<{ configured: boolean; checked: number; updated: number; ended: number; errors: number }> {
+  // Needs no eBay keys: cards past their end time get their End price set automatically (to be confirmed by the owner).
+  await finalizeEndedItems(now, true);
   if (!ebayConfigured()) return { configured: false, checked: 0, updated: 0, ended: 0, errors: 0 };
 
   const due = await prisma.consignmentItem.findMany({

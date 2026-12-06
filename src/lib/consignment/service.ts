@@ -2,6 +2,7 @@ import { Prisma, type ConsignmentListingStatus } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 import { computeFees, type FeeSchedule } from "@/lib/consignment/fees";
+import { finalizeEndedItems } from "@/lib/consignment/finalize";
 import type { ConsignmentItemDTO, ConsignmentSummary, FeeScheduleDTO, ItemFinance, ItemImageDTO, ListingStatus } from "@/lib/consignment/types";
 
 const num = (v: unknown) => Number(v ?? 0);
@@ -60,6 +61,7 @@ interface FinanceInput {
   currency: string;
   currentPrice: Prisma.Decimal | null;
   endPrice: Prisma.Decimal | null;
+  endPriceAuto: boolean;
   endsAt: Date | null;
   createdAt: Date;
   feeScheduleId: string | null;
@@ -73,9 +75,11 @@ export function computeItemFinance(item: FinanceInput, schedules: FeeScheduleDTO
 
   if (item.listingStatus === "UNSOLD") return { ...base, basis: "NONE", basisPrice: null, fees: null, problem: null, remaining: null };
 
-  const final = item.listingStatus === "SOLD" && item.endPrice !== null;
-  const current = !final && item.currentPrice !== null;
-  const basisPrice = final ? num(item.endPrice) : current ? num(item.currentPrice) : null;
+  // An End price the system set by itself (endPriceAuto) is only a provisional figure until the owner confirms it.
+  const final = item.listingStatus === "SOLD" && item.endPrice !== null && !item.endPriceAuto;
+  const autoPrice = item.listingStatus === "SOLD" && item.endPrice !== null && item.endPriceAuto;
+  const current = !final && (autoPrice || item.currentPrice !== null);
+  const basisPrice = final ? num(item.endPrice) : autoPrice ? num(item.endPrice) : current ? num(item.currentPrice) : null;
   if (basisPrice === null) return { ...base, basis: "NONE", basisPrice: null, fees: null, problem: null, remaining: null };
 
   // The fee schedule and the formula are in USD: a provisional price in another currency is not converted behind the owner's back.
@@ -113,7 +117,8 @@ const imageDto = (i: ItemRow["images"][number]): ItemImageDTO => ({
 
 export function toItemDto(row: ItemRow, schedules: FeeScheduleDTO[], now = new Date()): ConsignmentItemDTO {
   const pastEnd = row.endsAt !== null && row.endsAt.getTime() < now.getTime();
-  const effectiveStatus: ListingStatus = row.listingStatus === "ACTIVE" && pastEnd ? "ENDED" : row.listingStatus;
+  // A card whose End price was set automatically still waits for the owner's confirmation, so it shows as "ENDED".
+  const effectiveStatus: ListingStatus = (row.listingStatus === "ACTIVE" && pastEnd) || (row.listingStatus === "SOLD" && row.endPriceAuto) ? "ENDED" : row.listingStatus;
   return {
     id: row.id,
     code: row.code,
@@ -144,6 +149,7 @@ export function toItemDto(row: ItemRow, schedules: FeeScheduleDTO[], now = new D
     currency: row.currency,
     currentPrice: numOrNull(row.currentPrice),
     endPrice: numOrNull(row.endPrice),
+    endPriceAuto: row.endPriceAuto,
     bidCount: row.bidCount,
     endsAt: row.endsAt?.toISOString() ?? null,
     feeScheduleId: row.feeScheduleId,
@@ -156,6 +162,7 @@ export function toItemDto(row: ItemRow, schedules: FeeScheduleDTO[], now = new D
 }
 
 export async function getItemDto(id: string): Promise<ConsignmentItemDTO | null> {
+  await finalizeEndedItems();
   const [row, schedules] = await Promise.all([prisma.consignmentItem.findUnique({ where: { id }, include: itemInclude }), loadSchedules()]);
   return row ? toItemDto(row, schedules) : null;
 }
@@ -191,9 +198,13 @@ export function buildWhere(f: ItemFilters): Prisma.ConsignmentItemWhereInput {
   if (f.customer?.trim()) and.push({ order: { customerName: { contains: f.customer.trim(), mode: "insensitive" } } });
   if (f.orderCode?.trim()) and.push({ order: { code: { contains: f.orderCode.trim(), mode: "insensitive" } } });
   if (f.status === "NEEDS_RESULT") {
-    and.push({ OR: [{ listingStatus: "ENDED" }, { listingStatus: "ACTIVE", endsAt: { lt: new Date() } }] });
+    and.push({ OR: [{ listingStatus: "ENDED" }, { listingStatus: "ACTIVE", endsAt: { lt: new Date() } }, { listingStatus: "SOLD", endPriceAuto: true }] });
   } else if (f.status === "ACTIVE") {
     and.push({ listingStatus: "ACTIVE", OR: [{ endsAt: null }, { endsAt: { gte: new Date() } }] });
+  } else if (f.status === "SOLD") {
+    and.push({ listingStatus: "SOLD", endPriceAuto: false });
+  } else if (f.status === "ENDED") {
+    and.push({ OR: [{ listingStatus: "ENDED" }, { listingStatus: "SOLD", endPriceAuto: true }] });
   } else if (f.status) {
     and.push({ listingStatus: f.status });
   }
@@ -212,6 +223,7 @@ export function buildWhere(f: ItemFilters): Prisma.ConsignmentItemWhereInput {
 const SORTABLE = ["createdAt", "endsAt", "code", "title"] as const;
 
 export async function listItems(filters: ItemFilters, opts: { page: number; pageSize: number; sortBy?: string; sortDir?: "asc" | "desc" }) {
+  await finalizeEndedItems();
   const where = buildWhere(filters);
   const sortBy = (SORTABLE as readonly string[]).includes(opts.sortBy ?? "") ? (opts.sortBy as (typeof SORTABLE)[number]) : "createdAt";
   const [total, rows, schedules] = await Promise.all([
@@ -231,11 +243,12 @@ export async function listItems(filters: ItemFilters, opts: { page: number; page
 
 /** Dashboard totals over every card that matches the filters. Money totals only count cards whose End price is confirmed. */
 export async function summarize(filters: ItemFilters): Promise<ConsignmentSummary> {
+  await finalizeEndedItems();
   const [rows, schedules] = await Promise.all([
     prisma.consignmentItem.findMany({
       where: buildWhere(filters),
       select: {
-        listingStatus: true, currency: true, currentPrice: true, endPrice: true, endsAt: true, createdAt: true, feeScheduleId: true,
+        listingStatus: true, currency: true, currentPrice: true, endPrice: true, endPriceAuto: true, endsAt: true, createdAt: true, feeScheduleId: true,
         payments: { select: { amount: true } },
       },
     }),
@@ -250,8 +263,9 @@ export async function summarize(filters: ItemFilters): Promise<ConsignmentSummar
     const finance = computeItemFinance(r, schedules);
     s.totalPaid += finance.paid;
     const ended = r.listingStatus === "ENDED" || (r.listingStatus === "ACTIVE" && r.endsAt !== null && r.endsAt.getTime() < now);
-    if (ended) s.pendingResultCards += 1;
-    if (r.listingStatus !== "SOLD") continue;
+    // A card with an automatic (unconfirmed) End price is still waiting for the owner: not counted as sold, no money in the totals.
+    if (ended || (r.listingStatus === "SOLD" && r.endPriceAuto)) s.pendingResultCards += 1;
+    if (r.listingStatus !== "SOLD" || r.endPriceAuto) continue;
     s.soldCards += 1;
     if (finance.basis !== "FINAL" || !finance.fees) {
       s.uncalculatedSold += 1;

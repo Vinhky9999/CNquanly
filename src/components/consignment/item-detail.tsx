@@ -292,6 +292,15 @@ export function ItemDetail({ initial }: { initial: ConsignmentItemDTO }) {
         </div>
       </div>
 
+      {item.endPriceAuto && (
+        <p role="alert" className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Đấu giá đã kết thúc: hệ thống tự đặt giá End = <b>{formatMoney(item.endPrice, item.currency)}</b> (giá cuối đã theo dõi), chưa phải số bạn đã xác nhận. Hãy đối chiếu với kết quả thật, sửa nếu khác rồi bấm “Lưu kết quả”. Tới lúc đó thẻ chưa tính vào thống kê và chưa ghi nhận thanh toán được.
+          </span>
+        </p>
+      )}
+
       {item.fetchError && (
         <p role="alert" className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 import { ackMessage, readLiveMessage, stopMessage, type LiveMessage } from "@/lib/ebay/live";
 import { parseEbayPage, type PageDocument, type PageParseResult } from "@/lib/ebay/page";
-import { buildPageUpdate, pageUpdateChangesCard } from "@/lib/consignment/page-update";
+import { buildEndedResult, buildPageUpdate, pageUpdateChangesCard } from "@/lib/consignment/page-update";
 
 /** Fired for every page that arrives from the bookmark button. A screen that wants it (the add dialog) sets `detail.claimed`. */
 export const EBAY_IMPORT_EVENT = "cardnest:ebay-import";
@@ -84,7 +84,7 @@ export function EbayLiveBridge() {
         return;
       }
       const res = await fetch(`/api/consignment/ebay/check?itemId=${encodeURIComponent(page.itemId)}`);
-      const found = res.ok ? ((await res.json()) as { existing: { id: string; code: string; listingStatus: string; currency: string; currentPrice: number | null; bidCount: number | null; endsAt: string | null; seller: string | null } | null }).existing : null;
+      const found = res.ok ? ((await res.json()) as { existing: { id: string; code: string; listingStatus: string; endPriceAuto: boolean; endPrice: number | null; currency: string; currentPrice: number | null; bidCount: number | null; endsAt: string | null; seller: string | null } | null }).existing : null;
       if (!found) {
         stop(`Item ID ${page.itemId} chưa có trong Ký gửi của CardNest. Hãy thêm thẻ trước (Thêm thẻ ký gửi → Lấy từ trang eBay).`);
         if (!told.current.has(page.itemId)) {
@@ -93,12 +93,19 @@ export function EbayLiveBridge() {
         }
         return;
       }
-      if (found.listingStatus === "SOLD" || found.listingStatus === "UNSOLD") {
+      const confirmed = found.listingStatus === "UNSOLD" || (found.listingStatus === "SOLD" && !found.endPriceAuto);
+      if (confirmed) {
         stop(`Thẻ ${found.code} đã xác nhận kết quả đấu giá nên không cập nhật nữa.`);
         return;
       }
 
-      const body = buildPageUpdate(page.listing);
+      // An ended page that shows the winning bid gives the real End price: it replaces the automatic one.
+      const ended = buildEndedResult(page.listing, page.winningBid);
+      if (found.endPriceAuto && !ended) {
+        stop(page.listing.ended ? "Đấu giá đã kết thúc nhưng trang không ghi giá thắng dạng USD; CardNest giữ giá tự động, hãy xác nhận giá End thực tế." : "Thẻ đã kết thúc theo giờ trong CardNest nhưng trang eBay vẫn đang đấu giá. Hãy kiểm tra giờ kết thúc của thẻ.");
+        return;
+      }
+      const body = ended ?? buildPageUpdate(page.listing);
       if (pageUpdateChangesCard(found, body)) {
         const patch = await fetch(`/api/consignment/items/${found.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
         if (!patch.ok) {
@@ -112,13 +119,13 @@ export function EbayLiveBridge() {
       setFollowed((prev) => ({ ...prev, [page.itemId as string]: { code: found.code, at: new Date() } }));
 
       if (page.listing.ended) {
-        stop("Đấu giá đã kết thúc. CardNest đã ghi trạng thái; hãy xác nhận giá End thực tế.");
+        stop(ended ? "Đấu giá đã kết thúc. CardNest đã ghi giá thắng từ trang eBay làm giá End." : "Đấu giá đã kết thúc. CardNest đã ghi trạng thái; hãy xác nhận giá End thực tế.");
         setFollowed((prev) => {
           const next = { ...prev };
           delete next[page.itemId as string];
           return next;
         });
-        toast.success(`Đấu giá ${found.code} đã kết thúc. Vào thẻ để xác nhận giá End.`);
+        toast.success(ended ? `Đấu giá ${found.code} đã kết thúc: giá End ${page.winningBid} USD lấy từ trang eBay.` : `Đấu giá ${found.code} đã kết thúc. Vào thẻ để xác nhận giá End.`);
       }
     };
 

@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
     if (!/^\d{9,14}$/.test(itemId)) return NextResponse.json({ error: "Item ID eBay phải gồm 9–14 chữ số." }, { status: 400 });
     const existing = await prisma.consignmentItem.findFirst({
       where: { ebayItemId: itemId },
-      select: { id: true, code: true, listingStatus: true, currency: true, currentPrice: true, bidCount: true, endsAt: true, seller: true, order: { select: { customerName: true } } },
+      select: { id: true, code: true, listingStatus: true, endPriceAuto: true, endPrice: true, currency: true, currentPrice: true, bidCount: true, endsAt: true, seller: true, order: { select: { customerName: true } } },
     });
     return NextResponse.json({
       existing: existing
@@ -24,6 +24,8 @@ export async function GET(request: NextRequest) {
             code: existing.code,
             customerName: existing.order.customerName,
             listingStatus: existing.listingStatus,
+            endPriceAuto: existing.endPriceAuto,
+            endPrice: existing.endPrice === null ? null : Number(existing.endPrice),
             currency: existing.currency,
             currentPrice: existing.currentPrice === null ? null : Number(existing.currentPrice),
             bidCount: existing.bidCount,
